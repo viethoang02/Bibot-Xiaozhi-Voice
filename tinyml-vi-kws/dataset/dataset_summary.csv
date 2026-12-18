@@ -1,0 +1,12 @@
+﻿label,current_count,target_count,prompt
+noise,80,80,Im lặng / Tiếng ồn nền / Tiếng quạt / Tiếng động cơ
+unknown,87,80,"Từ nói ngẫu nhiên khác lệnh (ví dụ: alo, xin chào, một hai ba, hôm nay...)"
+hey_bibot,35,35,Hey Bibot
+tien_len,35,35,Tiến lên
+lui_lai,35,35,Lùi lại
+re_trai,35,35,Rẽ trái
+re_phai,35,35,Rẽ phải
+dung_lai,35,35,Dừng lại
+lac_dau,0,35,Lắc đầu
+nhin_trai,0,35,Nhìn trái
+nhin_phai,0,35,Nhìn phải

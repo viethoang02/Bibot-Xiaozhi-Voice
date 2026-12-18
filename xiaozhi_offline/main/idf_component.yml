@@ -1,0 +1,2 @@
+# No external ESP-SR dependency required for standalone TinyML Full-INT8 KWS
+dependencies: {}

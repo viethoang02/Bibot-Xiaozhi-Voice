@@ -1,0 +1,23 @@
+# Ignore local backups, ESP-IDF installers (>1GB), build outputs & virtualenvs
+backups/
+*.exe
+**/build/
+**/managed_components/
+**/.venv/
+**/venv/
+**/__pycache__/
+**/sdkconfig.old
+**/sdkconfig
+**/dependencies.lock
+.vscode/
+.clangd
+.DS_Store
+*.pyc
+
+# Ignore legacy/experimental lab sandboxes & old pre-rename folder unless explicitly added
+xiaozhi-esp32-share-main/
+xiaozhi-voice-car-offline/
+fusion-bridge/
+hey-bot-lab/
+paper-scripts/
+xiaozhi-neck-c3/
