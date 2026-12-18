@@ -19,8 +19,8 @@ Xiaozhi/
 
 | Phân hệ | Vai trò chính | Đầu ra biên dịch / xuất file |
 |---|---|---|
-| [`xiaozhi_online`](./xiaozhi_online/README.md) | Trò chuyện hội thoại AI tiếng Việt hai chiều (ASR -> LLM -> TTS), điều khiển xe & cổ qua **14 công cụ MCP** (`8` xe + `6` cổ), đánh thức ngoại tuyến `"Hey Bibot"` & ngắt lời thông minh (**Dual-Keyword Barge-In**: `"Hey Bibot"` / `"Dừng lại"`), cấu hình Web `:8080` & nạp OTA LAN | `build/xiaozhi.bin` (`0x299880 B` ~ `2.60 MB`, trống `34%`) |
-| [`xiaozhi_offline`](./xiaozhi_offline/README.md) | Nhận diện từ khóa tiếng Việt 24/7 trên biên (**Full-INT8 1D-CNN**) không cần Internet, hiển thị biểu cảm khuôn mặt trên LCD ST7789, phát **8 đoạn phản hồi tiếng Việt PCM**, thu mẫu `/capture` & nạp OTA qua Web `:80` | `build/xiaozhi_offline.bin` (`0x167740 B` ~ `1.40 MB`, trống `53%`) |
+| [`xiaozhi_online`](./xiaozhi_online/README.md) | Trò chuyện hội thoại AI tiếng Việt hai chiều (ASR -> LLM -> TTS), điều khiển xe & cổ qua **14 công cụ MCP** (`8` xe + `6` cổ), đánh thức ngoại tuyến `"Hey Bibot"` & ngắt lời thông minh (**Dual-Keyword Barge-In**: `"Hey Bibot"` / `"Dừng lại"`), cấu hình Web `:8080` & nạp OTA LAN | `build/xiaozhi.bin` (`0x299b20 B` ~ `2.60 MB`, trống `34%`) |
+| [`xiaozhi_offline`](./xiaozhi_offline/README.md) | Nhận diện từ khóa tiếng Việt 24/7 trên biên (**Full-INT8 1D-CNN**) không cần Internet, hiển thị biểu cảm khuôn mặt trên LCD ST7789, phát **8 đoạn phản hồi tiếng Việt PCM**, thu mẫu `/capture` & nạp OTA qua Web `:80` | `build/xiaozhi_offline.bin` (`0x167780 B` ~ `1.40 MB`, trống `53%`) |
 | [`tinyml-vi-kws`](./tinyml-vi-kws/README.md) | Công cụ thu dữ liệu `.wav` trực tiếp từ micro INMP441 qua Wi-Fi (`record_dataset.py`) và huấn luyện mô hình 1D-CNN lượng tử hóa toàn phần **Full-Integer INT8** kèm chuẩn hóa **Window-CMN** (`train_kws.py`) | `export/kws_model_int8.h` (`14,492 B` Flash) |
 
 ---
@@ -52,9 +52,9 @@ flowchart LR
     MODE -->|"Offline"| KWS
 
     MCP --> NECK["Động cơ bước cổ TMC2209 (GPIO 10/11/12, 1/16 = 3200 bước/vòng)"]
-    MCP -->|"HTTP GET /set + Keep-Alive 900 ms"| R4["Arduino UNO R4 WiFi (HappyDuck Tier-1, 10.0.37.100)"]
+    MCP -->|"HTTP GET /set + Keep-Alive 250 ms"| R4["Arduino UNO R4 WiFi (HappyDuck Tier-1, 10.0.37.100)"]
     ACT_OFF --> NECK
-    ACT_OFF -->|"HTTP GET /set + Keep-Alive 900 ms"| R4
+    ACT_OFF -->|"HTTP GET /set + Keep-Alive 250 ms"| R4
 ```
 
 ---
@@ -76,7 +76,7 @@ Cả hai bản firmware **Online** và **Offline** dùng chung **100% sơ đồ 
 - **Lệnh chạy động cơ:** `GET http://<ARDUINO_IP>/set?spr=1600&acc=3200&r1=<rpm_trai>&r2=<rpm_phai>`
   - `acc = 3200` (`steps/s²`, tương thích firmware `HappyDuck Tier-1`).
   - `CAR_INVERT_MOTOR_1 = false`, `CAR_INVERT_MOTOR_2 = false` (hai bánh cắm cùng chiều dây: tiến `r1=+90, r2=+90`; lùi `r1=-90, r2=-90`; rẽ `+70/-70` và `-70/+70`; ở bản Online có thể chỉnh trực tiếp `spr`, `acc`, `RPM` và đảo dấu từng bánh `inv1`/`inv2` ngay trên Web `:8080`).
-  - **Cơ chế Keep-Alive `900 ms`:** Khi xe chạy liên tục nhiều giây (ví dụ 3–15 giây), ESP32-S3 tự động gửi lặp gói `/set` mỗi `900 ms` để duy trì watchdog an toàn (~2 giây) trên Arduino UNO R4, và gửi `/stop` chính xác khi hết thời gian.
+  - **Cơ chế Keep-Alive `250 ms` (`4 Hz`):** Khi xe chạy liên tục nhiều giây (ví dụ 3–15 giây), ESP32-S3 tự động gửi lặp gói `/set` mỗi `250 ms` (cùng nhịp với Layer 2/3, có thể chỉnh `0..2000 ms` trên Web `:8080`) để giữ watchdog an toàn trên Arduino UNO R4 luôn thông suốt, tránh hiện tượng xe đi giật từng khúc, và gửi `/stop` chính xác khi hết thời gian.
 - **Lệnh dừng / phanh khẩn cấp:** `GET /stop` hoặc `GET /estop` (tự động xóa sạch hàng đợi lệnh cũ để ưu tiên dừng tức thì).
 
 ---

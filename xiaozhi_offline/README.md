@@ -26,8 +26,8 @@ Mô hình TinyML hiện hành ([`main/kws_model_int8.h`](./main/kws_model_int8.h
 | Khẩu lệnh đọc | Nhãn lớp KWS | Yêu cầu xác nhận | Hành động thực thi |
 |---|---|:---:|---|
 | **"Hey Bibot"** | `hey_bibot` | 3 cửa sổ (`240 ms`), `conf >= 0.80`, `margin >= 0.40`, `peak_rms >= 240` | Đánh thức robot trong **8 giây** (`VOICE_STATE_AWAKE`), mắt sáng lắng nghe, phát âm báo `wake.pcm` |
-| **"Tiến lên"** | `tien_len` | 2 cửa sổ (`160 ms`), `conf >= 0.78`, `margin >= 0.35`, `peak_rms >= 180` | Bánh xe tiến thẳng `90 RPM` trong `3.0 giây` (keep-alive `900 ms`) + mắt cười + phát `forward.pcm` |
-| **"Lùi lại"** | `lui_lai` | 2 cửa sổ (`160 ms`), `conf >= 0.78`, `margin >= 0.35`, `peak_rms >= 180` | Bánh xe chạy lùi `90 RPM` trong `3.0 giây` (keep-alive `900 ms`) + mắt ngạc nhiên + phát `backward.pcm` |
+| **"Tiến lên"** | `tien_len` | 2 cửa sổ (`160 ms`), `conf >= 0.78`, `margin >= 0.35`, `peak_rms >= 180` | Bánh xe tiến thẳng `90 RPM` trong `3.0 giây` (keep-alive `250 ms`) + mắt cười + phát `forward.pcm` |
+| **"Lùi lại"** | `lui_lai` | 2 cửa sổ (`160 ms`), `conf >= 0.78`, `margin >= 0.35`, `peak_rms >= 180` | Bánh xe chạy lùi `90 RPM` trong `3.0 giây` (keep-alive `250 ms`) + mắt ngạc nhiên + phát `backward.pcm` |
 | **"Rẽ trái"** | `re_trai` | 2 cửa sổ (`160 ms`), `conf >= 0.78`, `margin >= 0.35`, `peak_rms >= 180` | Xoay xe sang trái `70 RPM` trong `1.5 giây` + mắt liếc trái + phát `left.pcm` |
 | **"Rẽ phải"** | `re_phai` | 2 cửa sổ (`160 ms`), `conf >= 0.78`, `margin >= 0.35`, `peak_rms >= 180` | Xoay xe sang phải `70 RPM` trong `1.5 giây` + mắt liếc phải + phát `right.pcm` |
 | **"Dừng lại"** | `dung_lai` | 2 cửa sổ (`160 ms`), `conf >= 0.76`, `margin >= 0.35`, `peak_rms >= 180` | Xóa sạch hàng đợi lệnh cũ (`xQueueReset`), gửi `/stop` dừng ngay + phát `stop.pcm` *(hoạt động cả khi đang `SLEEP` nếu xe đang chạy)* |

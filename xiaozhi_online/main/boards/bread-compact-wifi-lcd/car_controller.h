@@ -46,9 +46,10 @@
 #define CAR_INVERT_MOTOR_2     false
 #define CAR_WEB_PORT           8080
 #define CAR_WEB_CTRL_PORT      32769
-#define CAR_HTTP_TIMEOUT_MS    5000
-#define CAR_HTTP_RETRY_MS      200
-#define CAR_KEEPALIVE_MS       900
+#define CAR_HTTP_TIMEOUT_MS         5000
+#define CAR_HTTP_RETRY_MS           200
+#define CAR_DEFAULT_KEEPALIVE_MS    250
+#define CAR_HARD_MAX_KEEPALIVE_MS   2000
 // ============================================================================
 
 class CarController {
@@ -67,6 +68,7 @@ private:
     int acc_ = CAR_DEFAULT_ACC;
     int drive_rpm_ = CAR_DEFAULT_DRIVE_RPM;
     int turn_rpm_ = CAR_DEFAULT_TURN_RPM;
+    int keepalive_ms_ = CAR_DEFAULT_KEEPALIVE_MS;
     bool inv1_ = CAR_INVERT_MOTOR_1;
     bool inv2_ = CAR_INVERT_MOTOR_2;
     std::string last_result_ = "Chua gui lenh";
@@ -151,6 +153,8 @@ private:
         spr_ = std::clamp((int)settings.GetInt("spr", CAR_DEFAULT_SPR), 200, CAR_HARD_MAX_SPR);
         inv1_ = settings.GetInt("inv1", CAR_INVERT_MOTOR_1 ? 1 : 0) != 0;
         inv2_ = settings.GetInt("inv2", CAR_INVERT_MOTOR_2 ? 1 : 0) != 0;
+        int saved_ka = (int)settings.GetInt("ka_ms", CAR_DEFAULT_KEEPALIVE_MS);
+        keepalive_ms_ = (saved_ka <= 0) ? 0 : std::clamp(saved_ka, 120, CAR_HARD_MAX_KEEPALIVE_MS);
         int spd_ver = (int)settings.GetInt("spd_ver", 0);
         if (spd_ver < CAR_SPEED_PROFILE_VER) {
             acc_ = CAR_DEFAULT_ACC;
@@ -163,6 +167,7 @@ private:
             rw_settings.SetInt("turn_rpm", turn_rpm_);
             rw_settings.SetInt("inv1", inv1_ ? 1 : 0);
             rw_settings.SetInt("inv2", inv2_ ? 1 : 0);
+            rw_settings.SetInt("ka_ms", keepalive_ms_);
             rw_settings.SetInt("spd_ver", CAR_SPEED_PROFILE_VER);
             ESP_LOGI(TAG, "Upgraded car speed profile v%d: host=%s, spr=%d, acc=%d, drive_rpm=%d, turn_rpm=%d, inv=%d/%d",
                      CAR_SPEED_PROFILE_VER, host_.c_str(), spr_, acc_, drive_rpm_, turn_rpm_, inv1_ ? 1 : 0, inv2_ ? 1 : 0);
@@ -185,6 +190,7 @@ private:
         settings.SetInt("turn_rpm", turn_rpm_);
         settings.SetInt("inv1", inv1_ ? 1 : 0);
         settings.SetInt("inv2", inv2_ ? 1 : 0);
+        settings.SetInt("ka_ms", keepalive_ms_);
         settings.SetInt("spd_ver", CAR_SPEED_PROFILE_VER);
     }
 
@@ -259,7 +265,7 @@ private:
         std::string bibot_ip = connected ? wifi.GetIpAddress() : "0.0.0.0";
 
         std::string host, last_res;
-        int spr, acc, drpm, trpm;
+        int spr, acc, drpm, trpm, ka_ms;
         bool inv1, inv2;
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -268,6 +274,7 @@ private:
             acc = acc_;
             drpm = drive_rpm_;
             trpm = turn_rpm_;
+            ka_ms = keepalive_ms_;
             inv1 = inv1_;
             inv2 = inv2_;
             last_res = last_result_;
@@ -292,7 +299,7 @@ private:
         snprintf(buf.data(), buf.size(),
                  "{\"slot\":\"%s\",\"reset_reason\":\"%s\",\"voice_mode\":\"%s\",\"wifi_connected\":%s,\"wifi_ssid\":\"%s\",\"bibot_ip\":\"%s\","
                  "\"web_ui\":\"http://%s:%d/\",\"arduino_ip\":\"%s\","
-                 "\"spr\":%d,\"acc\":%d,\"drive_rpm\":%d,\"turn_rpm\":%d,\"inv1\":%d,\"inv2\":%d,\"last_result\":\"%s\","
+                 "\"spr\":%d,\"acc\":%d,\"drive_rpm\":%d,\"turn_rpm\":%d,\"ka_ms\":%d,\"inv1\":%d,\"inv2\":%d,\"last_result\":\"%s\","
                  "\"neck_angle\":%d,\"neck_spr\":%d,\"neck_speed_us\":%d,\"neck_shake_deg\":%d,"
                  "\"neck_invert\":%s,\"neck_last\":\"%s\"}",
                  slot_name,
@@ -308,6 +315,7 @@ private:
                  acc,
                  drpm,
                  trpm,
+                 ka_ms,
                  inv1 ? 1 : 0,
                  inv2 ? 1 : 0,
                  esc_last.c_str(),
@@ -351,6 +359,7 @@ private:
             "<div><label>Turn RPM (10..240)</label><input id='trpm' type='number' min='10' max='240'></div>"
             "<div><label>Dao banh 1 r1 (0/1)</label><input id='inv1' type='number' min='0' max='1'></div>"
             "<div><label>Dao banh 2 r2 (0/1)</label><input id='inv2' type='number' min='0' max='1'></div></div>"
+            "<label>Keep-Alive ms (mac dinh 250; dat 0 neu R4 tu chay khong can nhac)</label><input id='ka' type='number' min='0' max='2000'>"
             "<br><button style='width:100%' onclick='saveCfg()'>Luu cau hinh</button>"
             "<div id='msg' style='margin-top:8px;font-size:13px;color:#4f8'></div></div>"
             "<div class='card'><b>Test Dong co Xe (UNO R4):</b>"
@@ -377,14 +386,14 @@ private:
             "<div id='omsg' style='margin-top:6px;font-size:13px;color:#4f8'></div></div>"
             "<script>"
             "let loaded=false,busy=false;"
-            "function syncInputs(s){document.getElementById('ip').value=s.arduino_ip;document.getElementById('spr').value=s.spr;document.getElementById('acc').value=s.acc;document.getElementById('drpm').value=s.drive_rpm;document.getElementById('trpm').value=s.turn_rpm;document.getElementById('inv1').value=s.inv1;document.getElementById('inv2').value=s.inv2;"
+            "function syncInputs(s){document.getElementById('ip').value=s.arduino_ip;document.getElementById('spr').value=s.spr;document.getElementById('acc').value=s.acc;document.getElementById('drpm').value=s.drive_rpm;document.getElementById('trpm').value=s.turn_rpm;document.getElementById('ka').value=s.ka_ms;document.getElementById('inv1').value=s.inv1;document.getElementById('inv2').value=s.inv2;"
             "document.getElementById('nspr').value=s.neck_spr;document.getElementById('nspd').value=s.neck_speed_us;document.getElementById('ninv').value=s.neck_invert?1:0;}"
             "async function load(){if(busy)return;try{const s=await fetch('/status').then(r=>r.json());"
-            "document.getElementById('st').textContent=`Mode: ${s.voice_mode} | Slot: ${s.slot} (${s.reset_reason}) | WiFi: ${s.wifi_ssid} | Bibot: ${s.bibot_ip} | R4: ${s.arduino_ip} | spr=${s.spr}, acc=${s.acc}, rpm=${s.drive_rpm}/${s.turn_rpm}, inv=${s.inv1}/${s.inv2} | Last: ${s.last_result}`;"
+            "document.getElementById('st').textContent=`Mode: ${s.voice_mode} | Slot: ${s.slot} (${s.reset_reason}) | WiFi: ${s.wifi_ssid} | Bibot: ${s.bibot_ip} | R4: ${s.arduino_ip} | spr=${s.spr}, acc=${s.acc}, rpm=${s.drive_rpm}/${s.turn_rpm}, ka=${s.ka_ms}ms, inv=${s.inv1}/${s.inv2} | Last: ${s.last_result}`;"
             "document.getElementById('nst').textContent=`Goc: ${s.neck_angle} do | Steps/vong: ${s.neck_spr} | Speed: ${s.neck_speed_us}us | Inv: ${s.neck_invert?1:0} | Last: ${s.neck_last}`;"
             "if(!loaded){syncInputs(s);loaded=true;}}catch(e){}}"
-            "async function saveCfg(){const q=`ip=${encodeURIComponent(document.getElementById('ip').value)}&spr=${document.getElementById('spr').value}&acc=${document.getElementById('acc').value}&drive_rpm=${document.getElementById('drpm').value}&turn_rpm=${document.getElementById('trpm').value}&inv1=${document.getElementById('inv1').value}&inv2=${document.getElementById('inv2').value}`;"
-            "const r=await fetch('/config?'+q,{method:'POST'}).then(x=>x.json());syncInputs(r);document.getElementById('msg').textContent=`Da luu! IP=${r.arduino_ip} | spr=${r.spr}, acc=${r.acc}, drive=${r.drive_rpm}, turn=${r.turn_rpm}, inv=${r.inv1}/${r.inv2}`;load();}"
+            "async function saveCfg(){const q=`ip=${encodeURIComponent(document.getElementById('ip').value)}&spr=${document.getElementById('spr').value}&acc=${document.getElementById('acc').value}&drive_rpm=${document.getElementById('drpm').value}&turn_rpm=${document.getElementById('trpm').value}&ka_ms=${document.getElementById('ka').value}&inv1=${document.getElementById('inv1').value}&inv2=${document.getElementById('inv2').value}`;"
+            "const r=await fetch('/config?'+q,{method:'POST'}).then(x=>x.json());syncInputs(r);document.getElementById('msg').textContent=`Da luu! IP=${r.arduino_ip} | spr=${r.spr}, acc=${r.acc}, drive=${r.drive_rpm}, turn=${r.turn_rpm}, ka=${r.ka_ms}ms, inv=${r.inv1}/${r.inv2}`;load();}"
             "async function saveNeck(){const q=`neck_spr=${document.getElementById('nspr').value}&neck_speed_us=${document.getElementById('nspd').value}&neck_invert=${document.getElementById('ninv').value}`;"
             "const r=await fetch('/config?'+q,{method:'POST'}).then(x=>x.json());syncInputs(r);load();}"
             "async function t(c){await fetch('/test?cmd='+c,{method:'POST'});setTimeout(load,300);}"
@@ -460,6 +469,11 @@ private:
             if (httpd_query_key_value(query, "inv2", val, sizeof(val)) == ESP_OK) {
                 std::lock_guard<std::mutex> lock(self->mutex_);
                 self->inv2_ = (atoi(val) != 0);
+            }
+            if (httpd_query_key_value(query, "ka_ms", val, sizeof(val)) == ESP_OK) {
+                int v = atoi(val);
+                std::lock_guard<std::mutex> lock(self->mutex_);
+                self->keepalive_ms_ = (v <= 0) ? 0 : std::clamp(v, 120, CAR_HARD_MAX_KEEPALIVE_MS);
             }
             self->SaveConfig();
 
@@ -754,7 +768,7 @@ private:
         while (true) {
             self->ManageWebServerLifecycle();
 
-            TickType_t wait_ticks = self->driving_active_.load() ? pdMS_TO_TICKS(100) : pdMS_TO_TICKS(1000);
+            TickType_t wait_ticks = self->driving_active_.load() ? pdMS_TO_TICKS(25) : pdMS_TO_TICKS(1000);
             if (xQueueReceive(self->http_queue_, &cmd, wait_ticks) != pdTRUE) {
                 if (!self->driving_active_.load() || !WifiManager::GetInstance().IsConnected()) {
                     continue;
@@ -764,22 +778,29 @@ private:
                 std::string ka_path;
                 int64_t end_us = 0;
                 int64_t next_ka_us = 0;
+                int ka_ms = CAR_DEFAULT_KEEPALIVE_MS;
                 {
                     std::lock_guard<std::mutex> lock(self->mutex_);
                     host = self->host_;
                     ka_path = self->active_drive_path_;
                     end_us = self->drive_end_us_;
                     next_ka_us = self->next_keepalive_us_;
+                    ka_ms = self->keepalive_ms_;
                 }
 
                 int64_t now_us = esp_timer_get_time();
                 if (now_us >= end_us) {
                     self->driving_active_.store(false);
                     self->SendHttpPath(host, "/stop", 3, CAR_HTTP_TIMEOUT_MS);
-                } else if (!ka_path.empty() && now_us >= next_ka_us) {
-                    self->SendHttpPath(host, ka_path.c_str(), 1, 1500, true);
+                } else if (ka_ms > 0 && !ka_path.empty() && now_us >= next_ka_us) {
+                    self->SendHttpPath(host, ka_path.c_str(), 1, 1000, true);
+                    int64_t finish_us = esp_timer_get_time();
+                    int64_t next_t = now_us + static_cast<int64_t>(ka_ms) * 1000LL;
+                    if (next_t < finish_us + 50000LL) {
+                        next_t = finish_us + 50000LL;
+                    }
                     std::lock_guard<std::mutex> lock(self->mutex_);
-                    self->next_keepalive_us_ = esp_timer_get_time() + static_cast<int64_t>(CAR_KEEPALIVE_MS) * 1000LL;
+                    self->next_keepalive_us_ = next_t;
                 }
                 continue;
             }
@@ -815,7 +836,9 @@ private:
                     std::lock_guard<std::mutex> lock(self->mutex_);
                     self->active_drive_path_ = cmd.path;
                     self->drive_end_us_ = now_us + static_cast<int64_t>(cmd.auto_stop_ms) * 1000LL;
-                    self->next_keepalive_us_ = now_us + static_cast<int64_t>(CAR_KEEPALIVE_MS) * 1000LL;
+                    self->next_keepalive_us_ = (self->keepalive_ms_ > 0)
+                        ? (now_us + static_cast<int64_t>(self->keepalive_ms_) * 1000LL)
+                        : INT64_MAX;
                 }
                 self->driving_active_.store(true);
             }

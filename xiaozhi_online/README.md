@@ -22,7 +22,7 @@ Phiên bản firmware **Online thuần** dành cho module đầu robot **Bibot (
      - `self.car.turn_right(rpm, seconds)`
      - `self.car.stop(emergency)`
      - `self.car.set_ip(ip)`, `self.car.calibrate(spr, acc, drive_rpm, turn_rpm)`, `self.car.get_status()`
-   - Tương thích mạch **Arduino UNO R4 WiFi (`HappyDuck Tier-1`)**: mặc định `IP = 10.0.37.100`, `spr = 1600`, gia tốc `acc = 3200 steps/s²`, `drive_rpm = 90` (tối đa `300`), `turn_rpm = 70` (tối đa `240`), đảo chiều từng bánh `inv1 = 0`, `inv2 = 0` (toàn bộ đều chỉnh trực tiếp được trên Web `:8080` và lưu NVS), tự động gửi gói **Keep-Alive mỗi `900 ms`** để xe chạy mượt các lệnh dài (3–15 giây) không bị cắt sớm bởi watchdog của Arduino.
+   - Tương thích mạch **Arduino UNO R4 WiFi (`HappyDuck Tier-1`)**: mặc định `IP = 10.0.37.100`, `spr = 1600`, gia tốc `acc = 3200 steps/s²`, `drive_rpm = 90` (tối đa `300`), `turn_rpm = 70` (tối đa `240`), đảo chiều từng bánh `inv1 = 0`, `inv2 = 0`, nhịp **Keep-Alive `250 ms` (`4 Hz`)** (toàn bộ đều chỉnh trực tiếp được trên Web `:8080` và lưu NVS) để xe chạy mượt liên tục các lệnh dài (3–15 giây) không bị giật hay cắt sớm bởi watchdog của Arduino.
 4. **Điều khiển cổ xoay động cơ bước TMC2209 (`NeckController` — 6 công cụ MCP):**
    - Phát xung phần cứng chính xác bằng `gptimer` ISR (ghi trực tiếp thanh ghi GPIO, xung `STEP = 5 µs`) với đường cong vận tốc S-curve số nguyên mượt mà trên `GPIO 10 (EN)`, `GPIO 11 (STEP)`, `GPIO 12 (DIR)`.
    - Mặc định vi bước `1/16` (`3200` bước/vòng), `speed_us = 600`, giới hạn góc an toàn `[-170°, +170°]`, tự động nhả dòng giữ (`NECK_HOLD_TORQUE = false`, `EN = HIGH`) sau khi xoay xong để tiết kiệm pin và chống nóng.

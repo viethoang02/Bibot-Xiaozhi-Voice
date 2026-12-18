@@ -72,7 +72,7 @@ extern const uint8_t wake_pcm_end[]       asm("_binary_wake_pcm_end");
 #define CAR_TURN_RPM        70      // Toc do re trai/phai
 #define CAR_DRIVE_MS        3000    // Tu dong dung sau 3.0s khi tien/lui
 #define CAR_TURN_MS         1500    // Tu dong dung sau 1.5s khi re trai/phai
-#define CAR_KEEPALIVE_MS    900     // Keep-alive tranh watchdog ~2s cua UNO R4
+#define CAR_KEEPALIVE_MS    250     // Keep-alive 4 Hz (giong Layer 2/3) tranh watchdog ~0.5-1s cua UNO R4
 #define CAR_INVERT_MOTOR_1  0       // Giu nguyen dau r1 (cung dau r2 khi tien/lui)
 #define CAR_INVERT_MOTOR_2  0       // Banh phai (INVERT_MOTOR_2 = False)
 
@@ -659,7 +659,7 @@ static void http_worker_task(void *arg) {
     int64_t next_keepalive_us = 0;
 
     while (1) {
-        if (xQueueReceive(http_queue, &cmd, pdMS_TO_TICKS(200)) == pdTRUE) {
+        if (xQueueReceive(http_queue, &cmd, pdMS_TO_TICKS(driving_active ? 25 : 200)) == pdTRUE) {
             if (ota_in_progress) {
                 driving_active = false;
                 continue;
@@ -697,8 +697,10 @@ static void http_worker_task(void *arg) {
                 active_drive_path[0] = '\0';
                 send_http_get("/stop", 3000, false);
             } else if (active_drive_path[0] != '\0' && now_us >= next_keepalive_us) {
-                send_http_get(active_drive_path, 1500, true);
-                next_keepalive_us = esp_timer_get_time() + (int64_t)CAR_KEEPALIVE_MS * 1000LL;
+                send_http_get(active_drive_path, 1000, true);
+                int64_t finish_us = esp_timer_get_time();
+                int64_t next_t = now_us + (int64_t)CAR_KEEPALIVE_MS * 1000LL;
+                next_keepalive_us = (next_t < finish_us + 50000LL) ? (finish_us + 50000LL) : next_t;
             }
         }
     }
