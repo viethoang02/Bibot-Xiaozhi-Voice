@@ -21,14 +21,14 @@ Phiên bản firmware **Online thuần** dành cho module đầu robot **Bibot (
      - `self.car.turn_left(rpm, seconds)`
      - `self.car.turn_right(rpm, seconds)`
      - `self.car.stop(emergency)`
-     - `self.car.set_ip(ip)`, `self.car.calibrate(acc, drive_rpm, turn_rpm)`, `self.car.get_status()`
-   - Tương thích mạch **Arduino UNO R4 WiFi (`HappyDuck Tier-1`)**: mặc định `IP = 10.0.37.100`, gia tốc `acc = 3200 steps/s²`, `drive_rpm = 90`, `turn_rpm = 70`, tự động gửi gói **Keep-Alive mỗi `900 ms`** để xe chạy mượt các lệnh dài (3–15 giây) không bị cắt sớm bởi watchdog của Arduino.
+     - `self.car.set_ip(ip)`, `self.car.calibrate(spr, acc, drive_rpm, turn_rpm)`, `self.car.get_status()`
+   - Tương thích mạch **Arduino UNO R4 WiFi (`HappyDuck Tier-1`)**: mặc định `IP = 10.0.37.100`, `spr = 1600`, gia tốc `acc = 3200 steps/s²`, `drive_rpm = 90` (tối đa `300`), `turn_rpm = 70` (tối đa `240`), đảo chiều từng bánh `inv1 = 0`, `inv2 = 0` (toàn bộ đều chỉnh trực tiếp được trên Web `:8080` và lưu NVS), tự động gửi gói **Keep-Alive mỗi `900 ms`** để xe chạy mượt các lệnh dài (3–15 giây) không bị cắt sớm bởi watchdog của Arduino.
 4. **Điều khiển cổ xoay động cơ bước TMC2209 (`NeckController` — 6 công cụ MCP):**
    - Phát xung phần cứng chính xác bằng `gptimer` ISR (ghi trực tiếp thanh ghi GPIO, xung `STEP = 5 µs`) với đường cong vận tốc S-curve số nguyên mượt mà trên `GPIO 10 (EN)`, `GPIO 11 (STEP)`, `GPIO 12 (DIR)`.
    - Mặc định vi bước `1/16` (`3200` bước/vòng), `speed_us = 600`, giới hạn góc an toàn `[-170°, +170°]`, tự động nhả dòng giữ (`NECK_HOLD_TORQUE = false`, `EN = HIGH`) sau khi xoay xong để tiết kiệm pin và chống nóng.
    - Công cụ MCP: `self.neck.turn(angle)`, `self.neck.look_at(angle)`, `self.neck.center()`, `self.neck.shake_head()`, `self.neck.calibrate(steps_per_rev, shake_angle, speed_us)`, `self.neck.get_status()`.
 5. **Trang Web cấu hình trực quan & Nạp OTA nội bộ (` cổng :8080 `):**
-   - Truy cập `http://<IP_BIBOT>:8080/` để đổi IP Arduino R4, tinh chỉnh gia tốc/RPM xe, vi bước/tốc độ cổ, bấm nút test trực tiếp từng động cơ và **nạp cập nhật `xiaozhi.bin` qua Wi-Fi LAN** mà không cần tháo vỏ cắm dây USB.
+   - Truy cập `http://<IP_BIBOT>:8080/` để đổi IP Arduino R4, tinh chỉnh `Steps/vòng (spr)`, `Gia tốc (acc)`, `Drive RPM`, `Turn RPM`, đảo dấu từng bánh `r1`/`r2` (`inv1`/`inv2`), vi bước/tốc độ cổ, bấm nút test trực tiếp từng động cơ và **nạp cập nhật `xiaozhi.bin` qua Wi-Fi LAN** mà không cần tháo vỏ cắm dây USB.
    - Đã khóa tự động Cloud Auto-OTA và đánh dấu `MarkCurrentVersionValid()` ngay khi khởi động để bảo vệ firmware tùy biến không bao giờ bị ghi đè hoặc rollback khi mất Internet.
    - Giới hạn công suất phát Wi-Fi mặc định `14 dBm` (`max_tx_power = 56`) giúp ngăn sụt áp Brownout khi phát loa đồng thời với truyền Wi-Fi.
 

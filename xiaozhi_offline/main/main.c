@@ -73,7 +73,7 @@ extern const uint8_t wake_pcm_end[]       asm("_binary_wake_pcm_end");
 #define CAR_DRIVE_MS        3000    // Tu dong dung sau 3.0s khi tien/lui
 #define CAR_TURN_MS         1500    // Tu dong dung sau 1.5s khi re trai/phai
 #define CAR_KEEPALIVE_MS    900     // Keep-alive tranh watchdog ~2s cua UNO R4
-#define CAR_INVERT_MOTOR_1  1       // Banh trai dao chieu (INVERT_MOTOR_1 = True)
+#define CAR_INVERT_MOTOR_1  0       // Giu nguyen dau r1 (cung dau r2 khi tien/lui)
 #define CAR_INVERT_MOTOR_2  0       // Banh phai (INVERT_MOTOR_2 = False)
 
 // ============================================================================

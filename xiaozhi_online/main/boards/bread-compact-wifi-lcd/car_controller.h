@@ -33,15 +33,16 @@
 // CAU HINH DIEU KHIEN XE ARDUINO UNO R4 QUA HTTP CUNG MANG WI-FI
 // ============================================================================
 #define CAR_DEFAULT_HOST       "10.0.37.100"
-#define CAR_SPR                1600
+#define CAR_DEFAULT_SPR        1600
 #define CAR_DEFAULT_ACC        3200
 #define CAR_DEFAULT_DRIVE_RPM  90
 #define CAR_DEFAULT_TURN_RPM   70
-#define CAR_HARD_MAX_RPM       160
-#define CAR_HARD_MAX_TURN_RPM  140
+#define CAR_HARD_MAX_SPR       25600
+#define CAR_HARD_MAX_RPM       300
+#define CAR_HARD_MAX_TURN_RPM  240
 #define CAR_HARD_MAX_ACC       20000
 #define CAR_SPEED_PROFILE_VER  3
-#define CAR_INVERT_MOTOR_1     true
+#define CAR_INVERT_MOTOR_1     false
 #define CAR_INVERT_MOTOR_2     false
 #define CAR_WEB_PORT           8080
 #define CAR_WEB_CTRL_PORT      32769
@@ -62,9 +63,12 @@ private:
     NeckController* neck_ = nullptr;
     std::mutex mutex_;
     std::string host_ = CAR_DEFAULT_HOST;
+    int spr_ = CAR_DEFAULT_SPR;
     int acc_ = CAR_DEFAULT_ACC;
     int drive_rpm_ = CAR_DEFAULT_DRIVE_RPM;
     int turn_rpm_ = CAR_DEFAULT_TURN_RPM;
+    bool inv1_ = CAR_INVERT_MOTOR_1;
+    bool inv2_ = CAR_INVERT_MOTOR_2;
     std::string last_result_ = "Chua gui lenh";
     std::string shown_ip_;
     int wifi_ready_ticks_ = 0;
@@ -88,7 +92,6 @@ private:
     }
 
     QueueHandle_t http_queue_ = nullptr;
-    TimerHandle_t stop_timer_ = nullptr;
     httpd_handle_t httpd_ = nullptr;
 
     static std::string JsonEscape(const std::string& s) {
@@ -145,24 +148,30 @@ private:
         Settings settings("car", false);
         std::string saved_host = SanitizeHost(settings.GetString("host", CAR_DEFAULT_HOST));
         if (!saved_host.empty()) host_ = saved_host;
+        spr_ = std::clamp((int)settings.GetInt("spr", CAR_DEFAULT_SPR), 200, CAR_HARD_MAX_SPR);
+        inv1_ = settings.GetInt("inv1", CAR_INVERT_MOTOR_1 ? 1 : 0) != 0;
+        inv2_ = settings.GetInt("inv2", CAR_INVERT_MOTOR_2 ? 1 : 0) != 0;
         int spd_ver = (int)settings.GetInt("spd_ver", 0);
         if (spd_ver < CAR_SPEED_PROFILE_VER) {
             acc_ = CAR_DEFAULT_ACC;
             drive_rpm_ = CAR_DEFAULT_DRIVE_RPM;
             turn_rpm_ = CAR_DEFAULT_TURN_RPM;
             Settings rw_settings("car", true);
+            rw_settings.SetInt("spr", spr_);
             rw_settings.SetInt("acc", acc_);
             rw_settings.SetInt("drive_rpm", drive_rpm_);
             rw_settings.SetInt("turn_rpm", turn_rpm_);
+            rw_settings.SetInt("inv1", inv1_ ? 1 : 0);
+            rw_settings.SetInt("inv2", inv2_ ? 1 : 0);
             rw_settings.SetInt("spd_ver", CAR_SPEED_PROFILE_VER);
-            ESP_LOGI(TAG, "Upgraded car speed profile v%d: host=%s, acc=%d, drive_rpm=%d, turn_rpm=%d",
-                     CAR_SPEED_PROFILE_VER, host_.c_str(), acc_, drive_rpm_, turn_rpm_);
+            ESP_LOGI(TAG, "Upgraded car speed profile v%d: host=%s, spr=%d, acc=%d, drive_rpm=%d, turn_rpm=%d, inv=%d/%d",
+                     CAR_SPEED_PROFILE_VER, host_.c_str(), spr_, acc_, drive_rpm_, turn_rpm_, inv1_ ? 1 : 0, inv2_ ? 1 : 0);
         } else {
             acc_ = std::clamp((int)settings.GetInt("acc", CAR_DEFAULT_ACC), 100, CAR_HARD_MAX_ACC);
             drive_rpm_ = std::clamp((int)settings.GetInt("drive_rpm", CAR_DEFAULT_DRIVE_RPM), 10, CAR_HARD_MAX_RPM);
             turn_rpm_ = std::clamp((int)settings.GetInt("turn_rpm", CAR_DEFAULT_TURN_RPM), 10, CAR_HARD_MAX_TURN_RPM);
-            ESP_LOGI(TAG, "Loaded car config: host=%s, acc=%d, drive_rpm=%d, turn_rpm=%d",
-                     host_.c_str(), acc_, drive_rpm_, turn_rpm_);
+            ESP_LOGI(TAG, "Loaded car config: host=%s, spr=%d, acc=%d, drive_rpm=%d, turn_rpm=%d, inv=%d/%d",
+                     host_.c_str(), spr_, acc_, drive_rpm_, turn_rpm_, inv1_ ? 1 : 0, inv2_ ? 1 : 0);
         }
     }
 
@@ -170,9 +179,12 @@ private:
         std::lock_guard<std::mutex> lock(mutex_);
         Settings settings("car", true);
         settings.SetString("host", host_);
+        settings.SetInt("spr", spr_);
         settings.SetInt("acc", acc_);
         settings.SetInt("drive_rpm", drive_rpm_);
         settings.SetInt("turn_rpm", turn_rpm_);
+        settings.SetInt("inv1", inv1_ ? 1 : 0);
+        settings.SetInt("inv2", inv2_ ? 1 : 0);
         settings.SetInt("spd_ver", CAR_SPEED_PROFILE_VER);
     }
 
@@ -194,16 +206,20 @@ private:
         left_rpm = std::clamp(left_rpm, -CAR_HARD_MAX_RPM, CAR_HARD_MAX_RPM);
         right_rpm = std::clamp(right_rpm, -CAR_HARD_MAX_RPM, CAR_HARD_MAX_RPM);
 
-        int r1 = CAR_INVERT_MOTOR_1 ? -left_rpm : left_rpm;
-        int r2 = CAR_INVERT_MOTOR_2 ? -right_rpm : right_rpm;
-
-        int acc;
+        int spr, acc;
+        bool inv1, inv2;
         {
             std::lock_guard<std::mutex> lock(mutex_);
+            spr = spr_;
             acc = acc_;
+            inv1 = inv1_;
+            inv2 = inv2_;
         }
+        int r1 = inv1 ? -left_rpm : left_rpm;
+        int r2 = inv2 ? -right_rpm : right_rpm;
+
         char buf[128];
-        snprintf(buf, sizeof(buf), "/set?spr=%d&acc=%d&r1=%d&r2=%d", CAR_SPR, acc, r1, r2);
+        snprintf(buf, sizeof(buf), "/set?spr=%d&acc=%d&r1=%d&r2=%d", spr, acc, r1, r2);
         QueueHttpPath(buf, auto_stop_ms);
     }
 
@@ -215,9 +231,6 @@ private:
             next_keepalive_us_ = 0;
             active_drive_path_.clear();
         }
-        if (stop_timer_ != nullptr) {
-            xTimerStop(stop_timer_, 0);
-        }
         if (http_queue_ != nullptr) {
             xQueueReset(http_queue_); // Xoa ngay cac lenh chay cu con ton trong hang doi de DUNG uu tien so 1
         }
@@ -226,18 +239,17 @@ private:
 
     void DriveForSeconds(int left_rpm, int right_rpm, int duration_ms) {
         driving_active_.store(false);
-        if (stop_timer_ != nullptr) {
-            xTimerStop(stop_timer_, 0);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            drive_end_us_ = 0;
+            next_keepalive_us_ = 0;
+            active_drive_path_.clear();
+        }
+        if (http_queue_ != nullptr) {
+            xQueueReset(http_queue_); // Uu tien lenh di chuyen moi nhat, tranh don toa lenh cu khi mang tre
         }
         duration_ms = std::clamp(duration_ms, 300, 15000);
         SendSetRpm(left_rpm, right_rpm, duration_ms);
-    }
-
-    static void AutoStopCallback(TimerHandle_t xTimer) {
-        auto* self = static_cast<CarController*>(pvTimerGetTimerID(xTimer));
-        if (self != nullptr) {
-            self->QueueHttpPath("/stop");
-        }
     }
 
     std::string BuildStatusJson() {
@@ -247,13 +259,17 @@ private:
         std::string bibot_ip = connected ? wifi.GetIpAddress() : "0.0.0.0";
 
         std::string host, last_res;
-        int acc, drpm, trpm;
+        int spr, acc, drpm, trpm;
+        bool inv1, inv2;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             host = host_;
+            spr = spr_;
             acc = acc_;
             drpm = drive_rpm_;
             trpm = turn_rpm_;
+            inv1 = inv1_;
+            inv2 = inv2_;
             last_res = last_result_;
         }
 
@@ -276,7 +292,7 @@ private:
         snprintf(buf.data(), buf.size(),
                  "{\"slot\":\"%s\",\"reset_reason\":\"%s\",\"voice_mode\":\"%s\",\"wifi_connected\":%s,\"wifi_ssid\":\"%s\",\"bibot_ip\":\"%s\","
                  "\"web_ui\":\"http://%s:%d/\",\"arduino_ip\":\"%s\","
-                 "\"spr\":%d,\"acc\":%d,\"drive_rpm\":%d,\"turn_rpm\":%d,\"last_result\":\"%s\","
+                 "\"spr\":%d,\"acc\":%d,\"drive_rpm\":%d,\"turn_rpm\":%d,\"inv1\":%d,\"inv2\":%d,\"last_result\":\"%s\","
                  "\"neck_angle\":%d,\"neck_spr\":%d,\"neck_speed_us\":%d,\"neck_shake_deg\":%d,"
                  "\"neck_invert\":%s,\"neck_last\":\"%s\"}",
                  slot_name,
@@ -288,10 +304,12 @@ private:
                  bibot_ip.c_str(),
                  CAR_WEB_PORT,
                  esc_host.c_str(),
-                 CAR_SPR,
+                 spr,
                  acc,
                  drpm,
                  trpm,
+                 inv1 ? 1 : 0,
+                 inv2 ? 1 : 0,
                  esc_last.c_str(),
                  n_ang,
                  n_spr,
@@ -324,11 +342,15 @@ private:
             "<div class='card'><h3>Bibot Wi-Fi &amp; Arduino R4</h3>"
             "<div id='st' class='info'>Dang tai...</div></div>"
             "<div class='card'><b>Cau hinh Arduino R4 (luu NVS):</b>"
-            "<label>IP Arduino UNO R4 (vd: 192.168.1.50)</label><input id='ip'>"
+            "<label>IP Arduino UNO R4 (vd: 10.0.37.100)</label><input id='ip'>"
             "<div class='row'>"
-            "<div><label>Gia toc (steps/s2)</label><input id='acc' type='number'></div>"
-            "<div><label>Drive RPM</label><input id='drpm' type='number'></div>"
-            "<div><label>Turn RPM</label><input id='trpm' type='number'></div></div>"
+            "<div><label>Steps/vong (spr)</label><input id='spr' type='number' min='200' max='25600'></div>"
+            "<div><label>Gia toc (100..20000)</label><input id='acc' type='number' min='100' max='20000'></div>"
+            "<div><label>Drive RPM (10..300)</label><input id='drpm' type='number' min='10' max='300'></div></div>"
+            "<div class='row'>"
+            "<div><label>Turn RPM (10..240)</label><input id='trpm' type='number' min='10' max='240'></div>"
+            "<div><label>Dao banh 1 r1 (0/1)</label><input id='inv1' type='number' min='0' max='1'></div>"
+            "<div><label>Dao banh 2 r2 (0/1)</label><input id='inv2' type='number' min='0' max='1'></div></div>"
             "<br><button style='width:100%' onclick='saveCfg()'>Luu cau hinh</button>"
             "<div id='msg' style='margin-top:8px;font-size:13px;color:#4f8'></div></div>"
             "<div class='card'><b>Test Dong co Xe (UNO R4):</b>"
@@ -355,15 +377,16 @@ private:
             "<div id='omsg' style='margin-top:6px;font-size:13px;color:#4f8'></div></div>"
             "<script>"
             "let loaded=false,busy=false;"
+            "function syncInputs(s){document.getElementById('ip').value=s.arduino_ip;document.getElementById('spr').value=s.spr;document.getElementById('acc').value=s.acc;document.getElementById('drpm').value=s.drive_rpm;document.getElementById('trpm').value=s.turn_rpm;document.getElementById('inv1').value=s.inv1;document.getElementById('inv2').value=s.inv2;"
+            "document.getElementById('nspr').value=s.neck_spr;document.getElementById('nspd').value=s.neck_speed_us;document.getElementById('ninv').value=s.neck_invert?1:0;}"
             "async function load(){if(busy)return;try{const s=await fetch('/status').then(r=>r.json());"
-            "document.getElementById('st').textContent=`Mode: ${s.voice_mode} | Slot: ${s.slot} (${s.reset_reason}) | WiFi: ${s.wifi_ssid} | Bibot: ${s.bibot_ip} | R4: ${s.arduino_ip} | Last: ${s.last_result}`;"
+            "document.getElementById('st').textContent=`Mode: ${s.voice_mode} | Slot: ${s.slot} (${s.reset_reason}) | WiFi: ${s.wifi_ssid} | Bibot: ${s.bibot_ip} | R4: ${s.arduino_ip} | spr=${s.spr}, acc=${s.acc}, rpm=${s.drive_rpm}/${s.turn_rpm}, inv=${s.inv1}/${s.inv2} | Last: ${s.last_result}`;"
             "document.getElementById('nst').textContent=`Goc: ${s.neck_angle} do | Steps/vong: ${s.neck_spr} | Speed: ${s.neck_speed_us}us | Inv: ${s.neck_invert?1:0} | Last: ${s.neck_last}`;"
-            "if(!loaded){document.getElementById('ip').value=s.arduino_ip;document.getElementById('acc').value=s.acc;document.getElementById('drpm').value=s.drive_rpm;document.getElementById('trpm').value=s.turn_rpm;"
-            "document.getElementById('nspr').value=s.neck_spr;document.getElementById('nspd').value=s.neck_speed_us;document.getElementById('ninv').value=s.neck_invert?1:0;loaded=true;}}catch(e){}}"
-            "async function saveCfg(){const q=`ip=${encodeURIComponent(document.getElementById('ip').value)}&acc=${document.getElementById('acc').value}&drive_rpm=${document.getElementById('drpm').value}&turn_rpm=${document.getElementById('trpm').value}`;"
-            "const r=await fetch('/config?'+q,{method:'POST'}).then(x=>x.json());document.getElementById('msg').textContent='Da luu IP: '+r.arduino_ip;load();}"
+            "if(!loaded){syncInputs(s);loaded=true;}}catch(e){}}"
+            "async function saveCfg(){const q=`ip=${encodeURIComponent(document.getElementById('ip').value)}&spr=${document.getElementById('spr').value}&acc=${document.getElementById('acc').value}&drive_rpm=${document.getElementById('drpm').value}&turn_rpm=${document.getElementById('trpm').value}&inv1=${document.getElementById('inv1').value}&inv2=${document.getElementById('inv2').value}`;"
+            "const r=await fetch('/config?'+q,{method:'POST'}).then(x=>x.json());syncInputs(r);document.getElementById('msg').textContent=`Da luu! IP=${r.arduino_ip} | spr=${r.spr}, acc=${r.acc}, drive=${r.drive_rpm}, turn=${r.turn_rpm}, inv=${r.inv1}/${r.inv2}`;load();}"
             "async function saveNeck(){const q=`neck_spr=${document.getElementById('nspr').value}&neck_speed_us=${document.getElementById('nspd').value}&neck_invert=${document.getElementById('ninv').value}`;"
-            "await fetch('/config?'+q,{method:'POST'});load();}"
+            "const r=await fetch('/config?'+q,{method:'POST'}).then(x=>x.json());syncInputs(r);load();}"
             "async function t(c){await fetch('/test?cmd='+c,{method:'POST'});setTimeout(load,300);}"
             "function upOta(){const f=document.getElementById('bin').files[0];if(!f){alert('Chon file xiaozhi.bin truoc!');return;}"
             "busy=true;document.getElementById('obtn').disabled=true;document.getElementById('omsg').textContent='Dang nap OTA...';"
@@ -392,7 +415,7 @@ private:
     static esp_err_t WebConfigHandler(httpd_req_t* req) {
         auto* self = static_cast<CarController*>(req->user_ctx);
         httpd_resp_set_hdr(req, "Connection", "close");
-        char query[192] = {0};
+        char query[256] = {0};
         if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
             char val[96];
             if (httpd_query_key_value(query, "ip", val, sizeof(val)) == ESP_OK) {
@@ -402,26 +425,41 @@ private:
                     self->host_ = ip;
                 }
             }
+            if (httpd_query_key_value(query, "spr", val, sizeof(val)) == ESP_OK) {
+                int v = atoi(val);
+                if (v > 0) {
+                    std::lock_guard<std::mutex> lock(self->mutex_);
+                    self->spr_ = std::clamp(v, 200, CAR_HARD_MAX_SPR);
+                }
+            }
             if (httpd_query_key_value(query, "acc", val, sizeof(val)) == ESP_OK) {
                 int v = atoi(val);
-                if (v >= 100 && v <= CAR_HARD_MAX_ACC) {
+                if (v > 0) {
                     std::lock_guard<std::mutex> lock(self->mutex_);
-                    self->acc_ = v;
+                    self->acc_ = std::clamp(v, 100, CAR_HARD_MAX_ACC);
                 }
             }
             if (httpd_query_key_value(query, "drive_rpm", val, sizeof(val)) == ESP_OK) {
                 int v = atoi(val);
-                if (v >= 10 && v <= CAR_HARD_MAX_RPM) {
+                if (v > 0) {
                     std::lock_guard<std::mutex> lock(self->mutex_);
-                    self->drive_rpm_ = v;
+                    self->drive_rpm_ = std::clamp(v, 10, CAR_HARD_MAX_RPM);
                 }
             }
             if (httpd_query_key_value(query, "turn_rpm", val, sizeof(val)) == ESP_OK) {
                 int v = atoi(val);
-                if (v >= 10 && v <= CAR_HARD_MAX_TURN_RPM) {
+                if (v > 0) {
                     std::lock_guard<std::mutex> lock(self->mutex_);
-                    self->turn_rpm_ = v;
+                    self->turn_rpm_ = std::clamp(v, 10, CAR_HARD_MAX_TURN_RPM);
                 }
+            }
+            if (httpd_query_key_value(query, "inv1", val, sizeof(val)) == ESP_OK) {
+                std::lock_guard<std::mutex> lock(self->mutex_);
+                self->inv1_ = (atoi(val) != 0);
+            }
+            if (httpd_query_key_value(query, "inv2", val, sizeof(val)) == ESP_OK) {
+                std::lock_guard<std::mutex> lock(self->mutex_);
+                self->inv2_ = (atoi(val) != 0);
             }
             self->SaveConfig();
 
@@ -699,6 +737,11 @@ private:
                      host.c_str(), attempt, max_attempts, esp_err_to_name(err));
             SetLastResult(std::string("Loi: ") + esp_err_to_name(err));
             if (attempt < max_attempts) {
+                // Neu co lenh moi (dac biet la /stop) vua vao hang doi thi ngat retry cu ngay lap tuc
+                if (http_queue_ != nullptr && uxQueueMessagesWaiting(http_queue_) > 0 &&
+                    strcmp(path, "/stop") != 0 && strcmp(path, "/estop") != 0) {
+                    return false;
+                }
                 vTaskDelay(pdMS_TO_TICKS(CAR_HTTP_RETRY_MS));
             }
         }
@@ -732,9 +775,6 @@ private:
                 int64_t now_us = esp_timer_get_time();
                 if (now_us >= end_us) {
                     self->driving_active_.store(false);
-                    if (self->stop_timer_ != nullptr) {
-                        xTimerStop(self->stop_timer_, 0);
-                    }
                     self->SendHttpPath(host, "/stop", 3, CAR_HTTP_TIMEOUT_MS);
                 } else if (!ka_path.empty() && now_us >= next_ka_us) {
                     self->SendHttpPath(host, ka_path.c_str(), 1, 1500, true);
@@ -778,10 +818,6 @@ private:
                     self->next_keepalive_us_ = now_us + static_cast<int64_t>(CAR_KEEPALIVE_MS) * 1000LL;
                 }
                 self->driving_active_.store(true);
-                if (self->stop_timer_ != nullptr) {
-                    xTimerChangePeriod(self->stop_timer_, pdMS_TO_TICKS(cmd.auto_stop_ms), 0);
-                    xTimerStart(self->stop_timer_, 0);
-                }
             }
         }
     }
@@ -791,13 +827,12 @@ public:
         LoadConfig();
 
         http_queue_ = xQueueCreate(8, sizeof(HttpCmd));
-        stop_timer_ = xTimerCreate("car_auto_stop", pdMS_TO_TICKS(2000), pdFALSE, this, AutoStopCallback);
         xTaskCreate(HttpWorkerTask, "car_http_worker", 8192, this, 5, nullptr);
 
         auto& mcp = McpServer::GetInstance();
 
         mcp.AddTool("self.car.move_forward",
-            "Dieu khien xe robot di thang tien len phia truoc. Tham so: rpm (toc do 10..160; truyen 0 hoac bo qua de dung toc do mac dinh da luu), seconds (thoi gian chay 1..15 giay, mac dinh 3).",
+            "Dieu khien xe robot di thang tien len phia truoc. Tham so: rpm (toc do 10..300; truyen 0 hoac bo qua de dung toc do mac dinh da luu), seconds (thoi gian chay 1..15 giay, mac dinh 3).",
             PropertyList({
                 Property("rpm", kPropertyTypeInteger, 0, 0, CAR_HARD_MAX_RPM),
                 Property("seconds", kPropertyTypeInteger, 3, 1, 15)
@@ -816,7 +851,7 @@ public:
             });
 
         mcp.AddTool("self.car.move_backward",
-            "Dieu khien xe robot chay lui ve phia sau. Tham so: rpm (toc do 10..160; truyen 0 hoac bo qua de dung toc do mac dinh da luu), seconds (thoi gian chay 1..15 giay, mac dinh 3).",
+            "Dieu khien xe robot chay lui ve phia sau. Tham so: rpm (toc do 10..300; truyen 0 hoac bo qua de dung toc do mac dinh da luu), seconds (thoi gian chay 1..15 giay, mac dinh 3).",
             PropertyList({
                 Property("rpm", kPropertyTypeInteger, 0, 0, CAR_HARD_MAX_RPM),
                 Property("seconds", kPropertyTypeInteger, 3, 1, 15)
@@ -835,7 +870,7 @@ public:
             });
 
         mcp.AddTool("self.car.turn_left",
-            "Dieu khien xe robot re trai / xoay trai tai cho. Tham so: rpm (toc do 10..140; truyen 0 hoac bo qua de dung toc do re mac dinh da luu), seconds (thoi gian xoay 1..10 giay, mac dinh 2).",
+            "Dieu khien xe robot re trai / xoay trai tai cho. Tham so: rpm (toc do 10..240; truyen 0 hoac bo qua de dung toc do re mac dinh da luu), seconds (thoi gian xoay 1..10 giay, mac dinh 2).",
             PropertyList({
                 Property("rpm", kPropertyTypeInteger, 0, 0, CAR_HARD_MAX_TURN_RPM),
                 Property("seconds", kPropertyTypeInteger, 2, 1, 10)
@@ -854,7 +889,7 @@ public:
             });
 
         mcp.AddTool("self.car.turn_right",
-            "Dieu khien xe robot re phai / xoay phai tai cho. Tham so: rpm (toc do 10..140; truyen 0 hoac bo qua de dung toc do re mac dinh da luu), seconds (thoi gian xoay 1..10 giay, mac dinh 2).",
+            "Dieu khien xe robot re phai / xoay phai tai cho. Tham so: rpm (toc do 10..240; truyen 0 hoac bo qua de dung toc do re mac dinh da luu), seconds (thoi gian xoay 1..10 giay, mac dinh 2).",
             PropertyList({
                 Property("rpm", kPropertyTypeInteger, 0, 0, CAR_HARD_MAX_TURN_RPM),
                 Property("seconds", kPropertyTypeInteger, 2, 1, 10)
@@ -902,21 +937,24 @@ public:
             });
 
         mcp.AddTool("self.car.calibrate",
-            "Can chinh gia toc va toc do mac dinh cua xe va luu vao NVS. Truyen 0 neu khong doi thong so do.",
+            "Can chinh buoc/vong (spr), gia toc (acc) va toc do mac dinh cua xe va luu vao NVS. Truyen 0 neu khong doi thong so do.",
             PropertyList({
+                Property("spr", kPropertyTypeInteger, 0, 0, CAR_HARD_MAX_SPR),
                 Property("acc", kPropertyTypeInteger, 0, 0, CAR_HARD_MAX_ACC),
                 Property("drive_rpm", kPropertyTypeInteger, 0, 0, CAR_HARD_MAX_RPM),
                 Property("turn_rpm", kPropertyTypeInteger, 0, 0, CAR_HARD_MAX_TURN_RPM)
             }),
             [this](const PropertyList& props) -> ReturnValue {
+                int new_spr = props["spr"].value<int>();
                 int new_acc = props["acc"].value<int>();
                 int new_drpm = props["drive_rpm"].value<int>();
                 int new_trpm = props["turn_rpm"].value<int>();
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
-                    if (new_acc >= 100) acc_ = new_acc;
-                    if (new_drpm >= 10) drive_rpm_ = new_drpm;
-                    if (new_trpm >= 10) turn_rpm_ = new_trpm;
+                    if (new_spr >= 200) spr_ = std::clamp(new_spr, 200, CAR_HARD_MAX_SPR);
+                    if (new_acc >= 100) acc_ = std::clamp(new_acc, 100, CAR_HARD_MAX_ACC);
+                    if (new_drpm >= 10) drive_rpm_ = std::clamp(new_drpm, 10, CAR_HARD_MAX_RPM);
+                    if (new_trpm >= 10) turn_rpm_ = std::clamp(new_trpm, 10, CAR_HARD_MAX_TURN_RPM);
                 }
                 SaveConfig();
                 return BuildStatusJson();
